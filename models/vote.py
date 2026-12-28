@@ -15,6 +15,9 @@ class Vote(db.Model):
     
     __tablename__ = 'votes'  # Name of the database table
     
+    # One ballot per voter in the current single-election schema.
+    __table_args__ = (db.UniqueConstraint('voter_id', name='uq_votes_voter_id'),)
+    
     # Primary key - unique identifier for each vote record
     id = db.Column(db.Integer, primary_key=True)
     

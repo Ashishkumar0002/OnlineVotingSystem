@@ -5,6 +5,7 @@
 
 import random
 import string
+import secrets
 from datetime import datetime, timedelta
 
 # ===== OTP GENERATION =====
@@ -14,7 +15,7 @@ def generate_otp():
     Used for voter verification before voting
     """
     # Create a random 6-digit number as a string
-    otp = ''.join(random.choices(string.digits, k=6))
+    otp = ''.join(secrets.choice(string.digits) for _ in range(6))
     return otp
 
 # ===== VOTER ID GENERATION =====

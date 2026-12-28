@@ -22,6 +22,13 @@ class OtpLog(db.Model):
     # This links to the Voter table
     voter_id = db.Column(db.Integer, db.ForeignKey('voters.id'), nullable=False)
     
+    # Each flow has a random session token; only its SHA-256 hash is stored.
+    # Old OTP logs have NULL and cannot authorize the new flow.
+    flow_token_hash = db.Column(db.String(64), unique=True, nullable=True)
+    
+    # Set when the verified authorization is consumed by a committed vote or revoked.
+    consumed_at = db.Column(db.DateTime, nullable=True)
+    
     # The actual OTP code (6 digits)
     otp_code = db.Column(db.String(6), nullable=False)
     
