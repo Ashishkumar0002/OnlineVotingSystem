@@ -3,9 +3,12 @@
 # ========================================
 # This file contains voter dashboard and voting functionality
 
-from flask import Blueprint, render_template, request, redirect, url_for, session, flash, jsonify
+from flask import Blueprint, render_template, request, redirect, url_for, session, flash, current_app
 from functools import wraps
-from datetime import datetime, timedelta
+from datetime import datetime
+from hashlib import sha256
+import secrets
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from models import db
 from models.user import User
 from models.voter import Voter
@@ -14,8 +17,6 @@ from models.vote import Vote
 from models.otp_log import OtpLog
 from models.voting_log import VotingLog
 from utils.helpers import generate_otp, get_otp_expiry_time
-import random
-import string
 
 # Create a blueprint for voter routes
 voter_bp = Blueprint('voter', __name__, url_prefix='/voter')
@@ -71,211 +72,251 @@ def dashboard():
                          has_voted=has_voted,
                          total_candidates=total_candidates)
 
+
+# Voting-flow credentials are random and stored only as a hash in the database.
+# The session cookie carries a bearer token, not a trusted "OTP verified" flag.
+def _flow_hash():
+    token = session.get('voting_flow_token')
+    if not isinstance(token, str) or len(token) != 43 or not token.isascii():
+        return None
+    return sha256(token.encode('ascii')).hexdigest()
+
+
+def _clear_voting_flow():
+    for key in ('voting_voter_id', 'voting_flow_token', 'voting_email', 'demo_otp'):
+        session.pop(key, None)
+
+
+def _revoke_voting_flow():
+    """Invalidate an earlier challenge before starting another one in this session."""
+    token_hash = _flow_hash()
+    voter_id = session.get('voting_voter_id')
+    if token_hash and voter_id:
+        OtpLog.query.filter_by(
+            voter_id=voter_id, flow_token_hash=token_hash, consumed_at=None
+        ).update({OtpLog.consumed_at: datetime.now()}, synchronize_session=False)
+    _clear_voting_flow()
+
+
+def _current_voter():
+    """Recheck eligibility at every step, including legacy inconsistent vote flags."""
+    voter_id = session.get('voting_voter_id')
+    if not _flow_hash() or not voter_id:
+        return None
+    voter = db.session.get(Voter, voter_id)
+    if (not voter or not voter.is_approved or voter.has_voted
+            or Vote.query.filter_by(voter_id=voter_id).first()):
+        return None
+    return voter
+
+
+def _active_challenge(voter_id):
+    """Only the originating flow may use its unexpired, unconsumed OTP record."""
+    return OtpLog.query.filter_by(
+        voter_id=voter_id,
+        flow_token_hash=_flow_hash(),
+        consumed_at=None,
+    ).filter(OtpLog.expires_at > datetime.now())
+
+
+def _restart_voting(message):
+    _clear_voting_flow()
+    flash(message, 'error')
+    return redirect(url_for('voter.vote_step1'))
+
+
 # ===== VOTING PAGE - STEP 1: ENTER VOTER ID =====
 @voter_bp.route('/vote', methods=['GET', 'POST'])
 def vote_step1():
-    """
-    Step 1 of voting process
-    Voter enters their Voter ID or Email
-    """
+    """Start a new voting flow for an approved, eligible voter."""
     if request.method == 'POST':
-        # Get voter ID or email
+        # Invalidate existing flow credentials before accepting another identifier.
+        _revoke_voting_flow()
+        db.session.commit()
+
         identifier = request.form.get('identifier', '').strip()
-        
         if not identifier:
             flash('Please enter Voter ID or Email', 'error')
             return redirect(url_for('voter.vote_step1'))
-        
-        # Find voter by ID or Email
+
         voter = None
         if identifier.startswith('VOTER_'):
-            # Search by Voter ID
             voter = Voter.query.filter_by(voter_id=identifier).first()
         else:
-            # Search by Email
             user = User.query.filter_by(email=identifier, role='voter').first()
             if user:
                 voter = Voter.query.filter_by(user_id=user.id).first()
-        
+
         if not voter:
             flash('Voter ID or Email not found', 'error')
             return redirect(url_for('voter.vote_step1'))
-        
         if not voter.is_approved:
             flash('Your registration is not approved yet', 'error')
             return redirect(url_for('voter.vote_step1'))
-        
-        if voter.has_voted:
+        if voter.has_voted or Vote.query.filter_by(voter_id=voter.id).first():
             flash('You have already voted', 'error')
             return redirect(url_for('voter.vote_step1'))
-        
-        # Store voter ID in session for next steps
+
         session['voting_voter_id'] = voter.id
-        session['voting_email'] = identifier if '@' in identifier else voter.user_id
-        
+        session['voting_flow_token'] = secrets.token_urlsafe(32)
         return redirect(url_for('voter.vote_step2'))
-    
+
     return render_template('voter/vote_step1.html')
+
 
 # ===== VOTING PAGE - STEP 2: OTP VERIFICATION =====
 @voter_bp.route('/vote/otp', methods=['GET', 'POST'])
 def vote_step2():
-    """
-    Step 2 of voting process
-    Generate and verify OTP
-    """
-    if 'voting_voter_id' not in session:
-        flash('Please start voting process from the beginning', 'error')
-        return redirect(url_for('voter.vote_step1'))
-    
-    voter_id = session['voting_voter_id']
-    voter = Voter.query.get(voter_id)
-    
+    """Generate and verify the OTP for this specific session flow."""
+    voter = _current_voter()
+    if not voter:
+        return _restart_voting('Please start again with an eligible voter ID.')
+
+    voter_id = voter.id
+    token_hash = _flow_hash()
+    challenge = OtpLog.query.filter_by(
+        voter_id=voter_id, flow_token_hash=token_hash
+    ).first()
+
+    if challenge:
+        if challenge.consumed_at is not None or challenge.expires_at <= datetime.now():
+            return _restart_voting('This OTP has expired or was used. Please start again.')
+        if challenge.is_verified:
+            return redirect(url_for('voter.vote_step3'))
+
     if request.method == 'POST':
-        # Get OTP from form
         entered_otp = request.form.get('otp', '').strip()
-        
-        # Get the latest OTP for this voter
-        latest_otp = OtpLog.query.filter_by(
-            voter_id=voter_id,
-            is_verified=False
-        ).order_by(OtpLog.created_at.desc()).first()
-        
-        if not latest_otp:
-            flash('No OTP generated. Please try again', 'error')
+        if not challenge:
+            flash('No OTP generated. Please try again.', 'error')
             return redirect(url_for('voter.vote_step2'))
-        
-        # Check if OTP is expired
-        if latest_otp.is_expired():
-            flash('OTP has expired. Please generate a new one', 'error')
-            return redirect(url_for('voter.vote_step2'))
-        
-        # Check if OTP matches
-        if entered_otp != latest_otp.otp_code:
+        if (len(entered_otp) != 6 or not entered_otp.isascii()
+                or not entered_otp.isdecimal()
+                or not secrets.compare_digest(entered_otp, challenge.otp_code)):
             flash('OTP is incorrect', 'error')
             return redirect(url_for('voter.vote_step2'))
-        
-        # Mark OTP as verified
-        latest_otp.is_verified = True
+
+        # Atomic transition: the same session can verify this challenge only once.
+        updated = _active_challenge(voter_id).filter_by(is_verified=False).update(
+            {OtpLog.is_verified: True}, synchronize_session=False
+        )
+        if updated != 1:
+            db.session.rollback()
+            return redirect(url_for('voter.vote_step2'))
         db.session.commit()
-        
-        # Move to step 3
         return redirect(url_for('voter.vote_step3'))
-    
-    # Generate OTP on first visit
-    if request.method == 'GET':
-        # Check if there's already a valid OTP
-        valid_otp = OtpLog.query.filter_by(
+
+    if not challenge:
+        challenge = OtpLog(
             voter_id=voter_id,
-            is_verified=False
-        ).filter(OtpLog.expires_at > datetime.now()).first()
-        
-        if not valid_otp:
-            # Generate new OTP
-            otp_code = generate_otp()
-            expiry_time = get_otp_expiry_time(minutes=10)
-            
-            new_otp = OtpLog(
-                voter_id=voter_id,
-                otp_code=otp_code,
-                is_verified=False,
-                created_at=datetime.now(),
-                expires_at=expiry_time
-            )
-            db.session.add(new_otp)
+            flow_token_hash=token_hash,
+            otp_code=generate_otp(),
+            is_verified=False,
+            created_at=datetime.now(),
+            expires_at=get_otp_expiry_time(minutes=10),
+        )
+        db.session.add(challenge)
+        try:
             db.session.commit()
-            
-            # Store OTP for display (in real app, send via SMS/Email)
-            session['demo_otp'] = otp_code
-        else:
-            session['demo_otp'] = valid_otp.otp_code
-    
+        except IntegrityError:
+            # Two GET requests for the same flow may race. Use the winning record.
+            db.session.rollback()
+            challenge = _active_challenge(voter_id).first()
+            if not challenge:
+                return _restart_voting('Unable to issue OTP. Please start again.')
+            if challenge.is_verified:
+                return redirect(url_for('voter.vote_step3'))
+
+    # DEMO ONLY: no SMS/email provider is configured. Do not put the OTP in the cookie.
     return render_template('voter/vote_step2.html',
-                         voter=voter,
-                         demo_otp=session.get('demo_otp'))
+                           voter=voter, demo_otp=challenge.otp_code)
+
 
 # ===== VOTING PAGE - STEP 3: CAST VOTE =====
 @voter_bp.route('/vote/cast', methods=['GET', 'POST'])
 def vote_step3():
-    """
-    Step 3 of voting process
-    Cast vote for a candidate
-    """
-    if 'voting_voter_id' not in session:
-        flash('Please complete OTP verification first', 'error')
-        return redirect(url_for('voter.vote_step1'))
-    
-    voter_id = session['voting_voter_id']
-    voter = Voter.query.get(voter_id)
-    
+    """Require a still-valid verified flow before showing or recording a ballot."""
+    voter = _current_voter()
+    if not voter:
+        return _restart_voting('Please start again with an eligible voter ID.')
+    voter_id = voter.id
+    challenge = _active_challenge(voter_id).filter_by(is_verified=True).first()
+    if not challenge:
+        flash('Please complete OTP verification first.', 'error')
+        return redirect(url_for('voter.vote_step2'))
+
     if request.method == 'POST':
-        # Get selected candidate
-        candidate_id = request.form.get('candidate_id')
-        
-        if not candidate_id:
-            flash('Please select a candidate', 'error')
-            return redirect(url_for('voter.vote_step3'))
-        
         try:
-            candidate_id = int(candidate_id)
-            candidate = Candidate.query.get(candidate_id)
-            
-            if not candidate or not candidate.is_approved:
-                flash('Invalid candidate selected', 'error')
-                return redirect(url_for('voter.vote_step3'))
-            
-            # Create vote record
-            new_vote = Vote(
-                voter_id=voter_id,
-                candidate_id=candidate_id,
-                voted_at=datetime.now()
+            candidate_id = int(request.form.get('candidate_id', ''))
+        except (ValueError, TypeError):
+            flash('Please select a valid candidate.', 'error')
+            return redirect(url_for('voter.vote_step3'))
+
+        try:
+            # Consume authorization, claim the voter and increment only an approved
+            # candidate atomically; the ballot, tally and audit all commit together.
+            now = datetime.now()
+            consumed = _active_challenge(voter_id).filter_by(is_verified=True).update(
+                {OtpLog.consumed_at: now}, synchronize_session=False
             )
-            
-            # Update voter status
-            voter.has_voted = True
-            voter.voted_at = datetime.now()
-            
-            # Update candidate vote count
-            candidate.total_votes += 1
-            
-            # Create voting log
-            voting_log = VotingLog(
+            if consumed != 1:
+                db.session.rollback()
+                return _restart_voting('The voting authorization has expired or was used.')
+            claimed = Voter.query.filter_by(
+                id=voter_id, is_approved=True, has_voted=False
+            ).update(
+                {Voter.has_voted: True, Voter.voted_at: now},
+                synchronize_session=False,
+            )
+            if claimed != 1:
+                db.session.rollback()
+                return _restart_voting('You are no longer eligible to vote.')
+
+            # SQL expression increments the stored count without lost updates.
+            incremented = Candidate.query.filter_by(
+                id=candidate_id, is_approved=True
+            ).update(
+                {Candidate.total_votes: db.func.coalesce(Candidate.total_votes, 0) + 1},
+                synchronize_session=False,
+            )
+            if incremented != 1:
+                db.session.rollback()
+                flash('Invalid candidate selected.', 'error')
+                return redirect(url_for('voter.vote_step3'))
+
+            db.session.add(Vote(voter_id=voter_id, candidate_id=candidate_id, voted_at=now))
+            db.session.add(VotingLog(
                 voter_id=voter_id,
                 action='vote_cast',
                 details=f'Voted for candidate {candidate_id}',
                 ip_address=request.remote_addr,
-                created_at=datetime.now()
-            )
-            
-            db.session.add(new_vote)
-            db.session.add(voting_log)
+                created_at=now,
+            ))
             db.session.commit()
-            
-            # Clear session
-            session.pop('voting_voter_id', None)
-            session.pop('demo_otp', None)
-            
-            # Go to thank you page
-            return redirect(url_for('voter.vote_success'))
-            
-        except Exception as e:
+        except IntegrityError:
+            # Unique voter constraint is the final protection against duplicate ballots.
             db.session.rollback()
-            flash(f'Error casting vote: {str(e)}', 'error')
+            return _restart_voting('A vote could not be recorded. Please check your voting status.')
+        except SQLAlchemyError:
+            db.session.rollback()
+            # Avoid putting database exception details or voter data in the response.
+            current_app.logger.warning('Voting transaction failed.')
+            flash('Unable to record your vote. Please try again.', 'error')
             return redirect(url_for('voter.vote_step3'))
-    
-    # Get all approved candidates
+
+        _clear_voting_flow()
+        return redirect(url_for('voter.vote_success'))
+
     candidates = Candidate.query.filter_by(is_approved=True).all()
-    
     candidate_list = []
     for candidate in candidates:
-        user = User.query.get(candidate.user_id)
+        user = db.session.get(User, candidate.user_id)
         candidate_list.append({
             'id': candidate.id,
             'name': user.name,
             'party': candidate.party_name,
             'image': user.profile_image
         })
-    
+
     return render_template('voter/vote_step3.html', candidates=candidate_list)
 
 # ===== VOTING SUCCESS PAGE =====

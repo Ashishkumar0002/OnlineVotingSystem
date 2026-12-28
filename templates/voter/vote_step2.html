@@ -26,8 +26,7 @@
                 
                 <div class="card-body">
                     <p class="text-secondary mb-4">
-                        An OTP (One Time Password) has been sent to your registered email and phone number. 
-                        Please enter it below to verify your identity.
+                        Enter the demo OTP below to continue the voting demonstration. No email or SMS is sent.
                     </p>
                     
                     <!-- OTP Display (for demo purposes) -->
@@ -67,8 +66,8 @@
                     <!-- Resend OTP -->
                     <div class="mt-3 text-center">
                         <small class="text-secondary">
-                            Didn't receive OTP? 
-                            <a href="{{ url_for('voter.vote_step2') }}">Resend OTP</a>
+                            Need a new OTP? 
+                            <a href="{{ url_for('voter.vote_step1') }}">Start over</a>
                         </small>
                     </div>
                 </div>
@@ -77,11 +76,10 @@
             <!-- Info Box -->
             <div class="alert alert-success mt-4">
                 <h6 class="fw-bold">
-                    <i class="fas fa-lock"></i> Secure & Encrypted
+                    <i class="fas fa-lock"></i> Demo verification
                 </h6>
                 <small>
-                    Your personal information is protected with advanced encryption. 
-                    OTP verification ensures only you can vote from this account.
+                    This checks the current voting session. The displayed demo code does not establish the voter's identity; real identity verification requires a separate trusted delivery channel.
                 </small>
             </div>
         </div>
