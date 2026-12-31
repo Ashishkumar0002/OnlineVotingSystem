@@ -46,7 +46,7 @@ def results():
             'name': user.name,
             'party': candidate.party_name,
             'votes': vote_count,
-            'image': user.profile_image
+            'image': None  # Public results must not disclose private profile images.
         })
     
     # Sort by votes in descending order (highest first)

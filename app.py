@@ -50,7 +50,9 @@ else:
 # Other Flask configs
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 app.config['SECRET_KEY'] = 'voting-system-secret-key-change-in-production'
-app.config['UPLOAD_FOLDER'] = os.path.join(APP_DIR, 'static/uploads')
+app.config['UPLOAD_FOLDER'] = os.path.join(app.instance_path, 'private-profile-images')
+# Limit the full multipart body as well as the decoded photo in the upload helper.
+app.config['MAX_CONTENT_LENGTH'] = 6 * 1024 * 1024
 
 # Initialize database with Flask app
 db.init_app(app)
@@ -124,7 +126,7 @@ def init_app():
             print("✓ Admin user created")
 
 # Create upload folder
-os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+os.makedirs(app.config['UPLOAD_FOLDER'], mode=0o700, exist_ok=True)
 
 # Run initialization
 try:

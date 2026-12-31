@@ -4,17 +4,18 @@
 # This file contains all authentication-related routes
 # Handles login, logout, and registration
 
-from flask import Blueprint, render_template, request, redirect, url_for, session, flash
+from flask import Blueprint, render_template, request, redirect, url_for, session, flash, abort, send_from_directory
 from werkzeug.security import check_password_hash, generate_password_hash
-from werkzeug.utils import secure_filename
+from werkzeug.exceptions import RequestEntityTooLarge
 from datetime import datetime
 from models import db
 from models.user import User
 from models.voter import Voter
 from models.candidate import Candidate
 from utils.helpers import validate_password, validate_email, validate_aadhaar, validate_phone_number, generate_voter_id
-import os
+import posixpath
 from flask import current_app
+from utils.profile_images import save_profile_image, discard_new_image, is_private_image, image_directory
 
 # Create a blueprint for auth routes
 # A blueprint is like a mini Flask app with its own routes
@@ -83,6 +84,7 @@ def register_voter():
     Voters fill in their details and submit for admin approval
     """
     if request.method == 'POST':
+        uploaded_image = None
         try:
             # Get form data
             name = request.form.get('name', '').strip()
@@ -137,16 +139,12 @@ def register_voter():
                 flash('Phone number must be 10 digits', 'error')
                 return redirect(url_for('auth.register_voter'))
             
-            # Handle profile image upload
+            # Handle only verified raster images; storage is outside static/.
             profile_image = 'default.jpg'
-            if 'profile_image' in request.files:
-                file = request.files['profile_image']
-                if file and file.filename != '':
-                    filename = secure_filename(file.filename)
-                    # Add timestamp to filename to make it unique
-                    filename = f"{datetime.now().timestamp()}_{filename}"
-                    file.save(os.path.join(current_app.config['UPLOAD_FOLDER'], filename))
-                    profile_image = filename
+            file = request.files.get('profile_image')
+            if file and file.filename:
+                profile_image = save_profile_image(file)
+                uploaded_image = profile_image
             
             # Create new user
             new_user = User(
@@ -176,13 +174,25 @@ def register_voter():
             
             db.session.add(new_voter)
             db.session.commit()
+            uploaded_image = None  # Save succeeded; do not clean up this file.
             
             flash('Registration successful! Please wait for admin approval.', 'success')
             return redirect(url_for('auth.login'))
             
-        except Exception as e:
+        except RequestEntityTooLarge:
             db.session.rollback()
-            flash(f'Error during registration: {str(e)}', 'error')
+            discard_new_image(uploaded_image)
+            raise
+        except ValueError as e:
+            db.session.rollback()
+            discard_new_image(uploaded_image)
+            flash(str(e), 'error')
+            return redirect(url_for('auth.register_voter'))
+        except Exception:
+            db.session.rollback()
+            discard_new_image(uploaded_image)
+            current_app.logger.warning('Registration transaction failed.')
+            flash('Registration failed. Please try again.', 'error')
             return redirect(url_for('auth.register_voter'))
     
     # Show voter registration form (GET request)
@@ -196,6 +206,7 @@ def register_candidate():
     Candidates register to contest in the election
     """
     if request.method == 'POST':
+        uploaded_image = None
         try:
             # Get form data
             name = request.form.get('name', '').strip()
@@ -244,15 +255,12 @@ def register_candidate():
                 flash('Phone number must be 10 digits', 'error')
                 return redirect(url_for('auth.register_candidate'))
             
-            # Handle profile image
+            # Handle only verified raster images; storage is outside static/.
             profile_image = 'default.jpg'
-            if 'profile_image' in request.files:
-                file = request.files['profile_image']
-                if file and file.filename != '':
-                    filename = secure_filename(file.filename)
-                    filename = f"{datetime.now().timestamp()}_{filename}"
-                    file.save(os.path.join(current_app.config['UPLOAD_FOLDER'], filename))
-                    profile_image = filename
+            file = request.files.get('profile_image')
+            if file and file.filename:
+                profile_image = save_profile_image(file)
+                uploaded_image = profile_image
             
             # Create new user
             new_user = User(
@@ -278,14 +286,72 @@ def register_candidate():
             
             db.session.add(new_candidate)
             db.session.commit()
+            uploaded_image = None  # Save succeeded; do not clean up this file.
             
             flash('Candidate registration submitted! Wait for admin approval.', 'success')
             return redirect(url_for('auth.login'))
             
-        except Exception as e:
+        except RequestEntityTooLarge:
             db.session.rollback()
-            flash(f'Error during registration: {str(e)}', 'error')
+            discard_new_image(uploaded_image)
+            raise
+        except ValueError as e:
+            db.session.rollback()
+            discard_new_image(uploaded_image)
+            flash(str(e), 'error')
+            return redirect(url_for('auth.register_candidate'))
+        except Exception:
+            db.session.rollback()
+            discard_new_image(uploaded_image)
+            current_app.logger.warning('Registration transaction failed.')
+            flash('Registration failed. Please try again.', 'error')
             return redirect(url_for('auth.register_candidate'))
     
     # Show candidate registration form (GET request)
     return render_template('auth/register_candidate.html')
+
+
+@auth_bp.before_app_request
+def block_legacy_static_uploads():
+    """Do not expose old private profile photos via the app's static endpoint.
+
+    Existing files are not read, moved or deleted. A deployment that serves
+    static files directly must also block this directory at its web server.
+    """
+    if request.endpoint == 'static':
+        filename = (request.view_args or {}).get('filename', '')
+        normalized = posixpath.normpath(filename.replace('\\', '/')).lstrip('/')
+        if normalized == 'uploads' or normalized.startswith('uploads/'):
+            abort(404)
+
+
+@auth_bp.route('/profile-image/<int:user_id>')
+def profile_image(user_id):
+    """Allow owners/admins and eligible participants viewing approved candidates."""
+    viewer = db.session.get(User, session.get('user_id')) if 'user_id' in session else None
+    subject = db.session.get(User, user_id)
+
+    if not subject or not is_private_image(subject.profile_image):
+        abort(404)
+    allowed = bool(viewer and (viewer.id == subject.id or viewer.role == 'admin'))
+    if not allowed and subject.role == 'candidate':
+        approved = Candidate.query.filter_by(user_id=subject.id, is_approved=True).first()
+        if approved:
+            # The ballot flow can be entered without a conventional login; reuse
+            # its database-backed, verified OTP check rather than trusting a
+            # session flag or a user-provided voter ID.
+            from routes.voter import has_verified_voting_flow
+            allowed = has_verified_voting_flow()
+            if not allowed and viewer and viewer.role == 'voter':
+                allowed = Voter.query.filter_by(user_id=viewer.id, is_approved=True).first() is not None
+            elif not allowed and viewer and viewer.role == 'candidate':
+                allowed = Candidate.query.filter_by(user_id=viewer.id, is_approved=True).first() is not None
+    if not allowed:
+        abort(404)
+    response = send_from_directory(
+        image_directory(), subject.profile_image, mimetype='image/jpeg',
+        max_age=0, conditional=False,
+    )
+    response.headers['Cache-Control'] = 'private, no-store'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response

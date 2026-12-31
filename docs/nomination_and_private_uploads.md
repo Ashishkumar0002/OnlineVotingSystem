@@ -1,0 +1,9 @@
+# Nomination integrity and private profile images
+
+- An approved nomination cannot be changed/cancelled by its candidate. Recorded ballots or a nonzero stored tally block nomination changes/cancellation and admin rejection/removal. The conditional writes target the same candidate row as the atomic vote transaction. Election reset is intentionally disabled even in test mode; disposable test fixtures create fresh databases.
+- New voter/candidate photo uploads accept decodable single-frame JPEG/PNG only, at most 5 MiB and 2048 x 2048 pixels. Images are decoded and re-encoded to JPEG, metadata is discarded, and random basenames are used under Flask's instance directory, outside static files. Registration rollback cleans newly created files. The multipart request limit is 6 MiB.
+- The image endpoint permits the photo owner and admins, plus approved voters/candidates and a valid verified ballot flow when viewing approved candidate photos. The public results do not return private image URLs.
+- Legacy names are not opened or migrated. The Flask static route refuses /static/uploads requests. **If a reverse proxy or separate web server serves that directory directly, the operator must block it there too before deployment.** Existing tracked or externally served historical uploads remain outside the scope of this code change. Do not test using real files. New storage is not tracked by Git.
+- No schema migration or existing database edits are needed for these changes. Existing inconsistent tallies or ballots are preserved and must be reviewed by the operator; do not run resets to reconcile them.
+
+Run the offline regression tests with `python -m unittest discover -s tests -v`. They create temporary SQLite databases and synthetic photos; they do not import the production application, read legacy data, or send delivery/network requests.

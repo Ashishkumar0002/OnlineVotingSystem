@@ -10,6 +10,8 @@ from models import db
 from models.user import User
 from models.candidate import Candidate
 from models.vote import Vote
+from utils.nomination import editable_nomination
+from utils.profile_images import private_image_url
 
 # Create a blueprint for candidate routes
 candidate_bp = Blueprint('candidate', __name__, url_prefix='/candidate')
@@ -94,10 +96,18 @@ def submit_nomination():
                 )
                 db.session.add(candidate)
             else:
-                # Update existing nomination
-                candidate.party_name = party_name
-                candidate.nomination_status = 'pending'
-                candidate.is_approved = False
+                # Conditional SQL mutation, serialized with voting/admin actions.
+                updated = editable_nomination(Candidate.query.filter_by(
+                    id=candidate.id, user_id=user.id
+                )).update({
+                    Candidate.party_name: party_name,
+                    Candidate.nomination_status: 'pending',
+                    Candidate.is_approved: False,
+                }, synchronize_session=False)
+                if updated != 1:
+                    db.session.rollback()
+                    flash('Approved nominations or nominations with votes cannot be changed.', 'error')
+                    return redirect(url_for('candidate.dashboard'))
             
             db.session.commit()
             flash('Nomination submitted for admin approval', 'success')
@@ -129,11 +139,12 @@ def cancel_nomination():
         if not candidate:
             return jsonify({'success': False, 'message': 'Nomination not found'})
         
-        if candidate.is_approved:
-            return jsonify({'success': False, 'message': 'Cannot cancel approved nomination'})
-        
-        # Delete the nomination
-        db.session.delete(candidate)
+        deleted = editable_nomination(Candidate.query.filter_by(
+            id=candidate.id, user_id=user.id
+        )).delete(synchronize_session=False)
+        if deleted != 1:
+            db.session.rollback()
+            return jsonify({'success': False, 'message': 'Cannot cancel an approved nomination or one with votes'}), 409
         db.session.commit()
         
         return jsonify({'success': True, 'message': 'Nomination cancelled'})
@@ -161,7 +172,7 @@ def results():
             'name': user.name,
             'party': candidate.party_name,
             'votes': vote_count,
-            'image': user.profile_image,
+            'image': private_image_url(user),
             'is_self': candidate.user_id == session['user_id']
         })
     

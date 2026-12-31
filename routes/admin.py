@@ -12,6 +12,7 @@ from models.user import User
 from models.voter import Voter
 from models.candidate import Candidate
 from models.vote import Vote
+from utils.nomination import without_ballots
 from models.voting_log import VotingLog
 from werkzeug.security import generate_password_hash
 
@@ -289,9 +290,14 @@ def reject_candidate(candidate_id):
         if not candidate:
             return jsonify({'success': False, 'message': 'Candidate not found'})
         
-        candidate.nomination_status = 'rejected'
-        candidate.is_approved = False
-        
+        updated = without_ballots(Candidate.query.filter_by(id=candidate_id)).update({
+            Candidate.nomination_status: 'rejected',
+            Candidate.is_approved: False,
+        }, synchronize_session=False)
+        if updated != 1:
+            db.session.rollback()
+            return jsonify({'success': False, 'message': 'Cannot reject a candidate with recorded votes'}), 409
+
         db.session.commit()
         
         return jsonify({'success': True, 'message': 'Candidate rejected'})
@@ -305,18 +311,21 @@ def reject_candidate(candidate_id):
 def remove_candidate(candidate_id):
     """
     Remove a candidate from election
-    Also removes votes cast for this candidate
+    Candidates with existing ballots cannot be removed.
     """
     try:
         candidate = Candidate.query.get(candidate_id)
         if not candidate:
             return jsonify({'success': False, 'message': 'Candidate not found'})
         
-        # Remove votes for this candidate
-        Vote.query.filter_by(candidate_id=candidate_id).delete()
-        
-        # Delete candidate
-        db.session.delete(candidate)
+        # Never delete ballots to remove a candidate. The guarded DELETE
+        # conflicts with the vote transaction's Candidate tally update.
+        deleted = without_ballots(Candidate.query.filter_by(
+            id=candidate_id
+        )).delete(synchronize_session=False)
+        if deleted != 1:
+            db.session.rollback()
+            return jsonify({'success': False, 'message': 'Cannot remove a candidate with recorded votes'}), 409
         db.session.commit()
         
         return jsonify({'success': True, 'message': 'Candidate removed from election'})
@@ -350,31 +359,11 @@ def voting_logs():
 @admin_bp.route('/election/reset', methods=['POST'])
 @login_required
 def reset_election():
-    """
-    Reset the election (delete all votes)
-    WARNING: This action cannot be undone!
-    """
-    try:
-        # Delete all votes
-        Vote.query.delete()
-        
-        # Reset voter voted status
-        voters = Voter.query.all()
-        for voter in voters:
-            voter.has_voted = False
-            voter.voted_at = None
-        
-        # Reset candidate vote counts
-        candidates = Candidate.query.all()
-        for candidate in candidates:
-            candidate.total_votes = 0
-        
-        db.session.commit()
-        
-        return jsonify({'success': True, 'message': 'Election has been reset'})
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'success': False, 'message': str(e)})
+    """Election reset is intentionally unavailable in the application."""
+    return jsonify({
+        'success': False,
+        'message': 'Election reset is disabled to preserve ballots and audit records.',
+    }), 403
 
 # ===== CHANGE PASSWORD =====
 @admin_bp.route('/change-password', methods=['GET', 'POST'])
