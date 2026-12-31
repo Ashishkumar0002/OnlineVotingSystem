@@ -17,6 +17,7 @@ from models.vote import Vote
 from models.otp_log import OtpLog
 from models.voting_log import VotingLog
 from utils.helpers import generate_otp, get_otp_expiry_time
+from utils.profile_images import private_image_url
 
 # Create a blueprint for voter routes
 voter_bp = Blueprint('voter', __name__, url_prefix='/voter')
@@ -117,6 +118,12 @@ def _active_challenge(voter_id):
         flow_token_hash=_flow_hash(),
         consumed_at=None,
     ).filter(OtpLog.expires_at > datetime.now())
+
+
+def has_verified_voting_flow():
+    """True only for the current eligible voter with unexpired verified OTP."""
+    voter = _current_voter()
+    return bool(voter and _active_challenge(voter.id).filter_by(is_verified=True).first())
 
 
 def _restart_voting(message):
@@ -314,7 +321,7 @@ def vote_step3():
             'id': candidate.id,
             'name': user.name,
             'party': candidate.party_name,
-            'image': user.profile_image
+            'image': private_image_url(user)
         })
 
     return render_template('voter/vote_step3.html', candidates=candidate_list)
@@ -347,7 +354,7 @@ def results():
             'name': user.name,
             'party': candidate.party_name,
             'votes': vote_count,
-            'image': user.profile_image
+            'image': private_image_url(user)
         })
     
     # Sort by votes
