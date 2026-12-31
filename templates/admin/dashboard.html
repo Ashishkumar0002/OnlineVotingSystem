@@ -126,9 +126,7 @@
                                 <button class="btn btn-primary" onclick="document.getElementById('candidates-tab').click()">
                                     <i class="fas fa-list-check"></i> Review Candidate Nominations
                                 </button>
-                                <button class="btn btn-warning" id="resetElectionBtn">
-                                    <i class="fas fa-sync"></i> Reset Election
-                                </button>
+                                <p class="text-muted small mb-0">Election reset is disabled to preserve recorded ballots.</p>
                             </div>
                         </div>
                     </div>
@@ -549,27 +547,6 @@ function removeCandidate(candidateId) {
     }
 }
 
-// Reset election function
-document.getElementById('resetElectionBtn').addEventListener('click', function() {
-    if (confirm('⚠️ WARNING: Are you sure you want to reset the election? All votes will be deleted and this CANNOT be undone!')) {
-        fetch('{{ url_for("admin.reset_election") }}', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            }
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                alert(data.message);
-                location.reload();
-            } else {
-                alert('Error: ' + data.message);
-            }
-        })
-        .catch(error => console.error('Error:', error));
-    }
-});
 </script>
 
 <style>
