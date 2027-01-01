@@ -12,6 +12,7 @@ from models.user import User
 from models.voter import Voter
 from models.candidate import Candidate
 from models.vote import Vote
+from utils.results import approved_candidate_totals
 from utils.nomination import without_ballots
 from models.voting_log import VotingLog
 from werkzeug.security import generate_password_hash
@@ -89,10 +90,7 @@ def dashboard():
     
     # Get active/approved candidates
     active_candidates = []
-    candidates = Candidate.query.filter_by(is_approved=True).all()
-    for candidate in candidates:
-        user = User.query.get(candidate.user_id)
-        votes = Vote.query.filter_by(candidate_id=candidate.id).count()
+    for candidate, user, votes in approved_candidate_totals():
         active_candidates.append({
             'id': candidate.id,
             'name': user.name,
@@ -232,11 +230,8 @@ def pending_candidates():
         })
     
     # Get approved/active candidates
-    active_candidates = Candidate.query.filter_by(is_approved=True).all()
     active_candidate_list = []
-    for candidate in active_candidates:
-        user = User.query.get(candidate.user_id)
-        votes = Vote.query.filter_by(candidate_id=candidate.id).count()
+    for candidate, user, votes in approved_candidate_totals():
         active_candidate_list.append({
             'id': candidate.id,
             'name': user.name,

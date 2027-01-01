@@ -1,0 +1,3 @@
+{% extends "base.html" %}
+{% block title %}Voting activity{% endblock %}
+{% block content %}<main class="container py-4"><h1>Voting activity</h1><p>Recent activity, without voter identifiers or IP addresses.</p><ul>{% for log in logs %}<li>{{ log.timestamp }} — {{ log.action }}</li>{% else %}<li>No voting activity.</li>{% endfor %}</ul><a class="btn btn-primary" href="{{ url_for('admin.dashboard') }}">Dashboard</a></main>{% endblock %}

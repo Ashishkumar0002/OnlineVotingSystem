@@ -97,7 +97,7 @@
                                     <p class="text-muted small m-0">My Votes</p>
                                     <p class="h4 mb-0">
                                         {% if my_candidate %}
-                                            {{ my_candidate.total_votes }}
+                                            {{ my_candidate.votes }}
                                         {% else %}
                                             0
                                         {% endif %}
@@ -120,7 +120,7 @@
                                     <p class="text-muted small m-0">My Percentage</p>
                                     <p class="h4 mb-0">
                                         {% if total_votes > 0 and my_candidate %}
-                                            {{ "%.1f"|format((my_candidate.total_votes / total_votes) * 100) }}%
+                                            {{ "%.1f"|format((my_candidate.votes / total_votes) * 100) }}%
                                         {% else %}
                                             0%
                                         {% endif %}
@@ -168,18 +168,18 @@
                                 <!-- Candidate name and party -->
                                 <div class="d-flex justify-content-between align-items-start mb-2">
                                     <div>
-                                        <p class="h6 mb-1">{{ candidate.user.name }}</p>
+                                        <p class="h6 mb-1">{{ candidate.name }}</p>
                                         <small class="text-muted">
-                                            {{ candidate.party_name }}
+                                            {{ candidate.party }}
                                         </small>
                                     </div>
                                     <!-- Vote count -->
-                                    <p class="h6 mb-0">{{ candidate.total_votes }}</p>
+                                    <p class="h6 mb-0">{{ candidate.votes }}</p>
                                 </div>
 
                                 <!-- Progress bar for vote percentage -->
                                 <div class="progress" style="height: 8px;">
-                                    {% set percentage = (candidate.total_votes / total_votes * 100) if total_votes > 0 else 0 %}
+                                    {% set percentage = (candidate.votes / total_votes * 100) if total_votes > 0 else 0 %}
                                     <div 
                                         class="progress-bar" 
                                         role="progressbar" 
@@ -254,7 +254,7 @@
 
                                 <!-- Candidate name -->
                                 <td>
-                                    {{ candidate.user.name }}
+                                    {{ candidate.name }}
                                     {% if my_candidate and candidate.id == my_candidate.id %}
                                         <span class="badge badge-primary ml-2">YOU</span>
                                     {% endif %}
@@ -263,18 +263,18 @@
                                 <!-- Political party -->
                                 <td>
                                     <span class="badge badge-info">
-                                        {{ candidate.party_name }}
+                                        {{ candidate.party }}
                                     </span>
                                 </td>
 
                                 <!-- Vote count -->
                                 <td class="text-center">
-                                    <strong>{{ candidate.total_votes }}</strong>
+                                    <strong>{{ candidate.votes }}</strong>
                                 </td>
 
                                 <!-- Vote percentage with progress bar -->
                                 <td>
-                                    {% set percentage = (candidate.total_votes / total_votes * 100) if total_votes > 0 else 0 %}
+                                    {% set percentage = (candidate.votes / total_votes * 100) if total_votes > 0 else 0 %}
                                     <div class="d-flex align-items-center">
                                         <div class="flex-grow-1">
                                             <div class="progress mr-2" style="height: 6px;">
@@ -352,13 +352,13 @@ document.addEventListener('DOMContentLoaded', function() {
     // Prepare data for chart
     const candidateNames = [
         {% for candidate in candidates %}
-            '{{ candidate.user.name }}',
+            {{ candidate.name|tojson }},
         {% endfor %}
     ];
     
     const voteData = [
         {% for candidate in candidates %}
-            {{ candidate.total_votes }},
+            {{ candidate.votes }},
         {% endfor %}
     ];
     

@@ -171,7 +171,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (chartElement) {
         const candidates = [
             {% for candidate in candidates %}
-            { name: '{{ candidate.name }}', party: '{{ candidate.party }}', votes: {{ candidate.votes }} },
+            { name: {{ candidate.name|tojson }}, party: {{ candidate.party|tojson }}, votes: {{ candidate.votes }} },
             {% endfor %}
         ];
         

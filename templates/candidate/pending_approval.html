@@ -1,0 +1,3 @@
+{% extends "base.html" %}
+{% block title %}Nomination status{% endblock %}
+{% block content %}<main class="container py-4"><h1>Nomination status</h1><p>Party: {{ candidate.party_name }}</p><p>Status: {{ candidate.nomination_status }}</p><p>Only approved nominations can receive votes. You can update your nomination while it is eligible for changes.</p><a class="btn btn-primary" href="{{ url_for('candidate.submit_nomination') }}">Edit nomination</a></main>{% endblock %}

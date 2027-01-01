@@ -171,8 +171,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const candidates = [
             {% for candidate in candidates %}
             {
-                name: '{{ candidate.name }}',
-                party: '{{ candidate.party }}',
+                name: {{ candidate.name|tojson }},
+                party: {{ candidate.party|tojson }},
                 votes: {{ candidate.votes }}
             },
             {% endfor %}
