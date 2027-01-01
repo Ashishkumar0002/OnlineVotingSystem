@@ -103,7 +103,7 @@ def _revoke_voting_flow():
 
 def _current_voter():
     """Recheck eligibility at every step, including legacy inconsistent vote flags."""
-    policy = parse_policy(current_app.config.get('VOTING_ELIGIBILITY_POLICY'))
+    policy = parse_policy(current_app.config.get('ELECTION_START_DATE'))
     voter_id = session.get('voting_voter_id')
     if (not policy or session.get('voting_policy') != policy.fingerprint
             or not _flow_hash() or not voter_id):
@@ -146,9 +146,9 @@ def vote_step1():
         _revoke_voting_flow()
         db.session.commit()
 
-        policy = parse_policy(current_app.config.get('VOTING_ELIGIBILITY_POLICY'))
+        policy = parse_policy(current_app.config.get('ELECTION_START_DATE'))
         if not policy:
-            return _restart_voting('Voting is unavailable until an election eligibility policy is configured.')
+            return _restart_voting('Voting is unavailable until the election start date is configured.')
 
         identifier = request.form.get('identifier', '').strip()
         if not identifier:
@@ -170,7 +170,7 @@ def vote_step1():
             flash('Your registration is not approved yet', 'error')
             return redirect(url_for('voter.vote_step1'))
         if not policy.permits(voter.date_of_birth):
-            flash('You do not meet the configured election eligibility policy.', 'error')
+            flash('Voters must be at least 18 on the election start date.', 'error')
             return redirect(url_for('voter.vote_step1'))
         if voter.has_voted or Vote.query.filter_by(voter_id=voter.id).first():
             flash('You have already voted', 'error')
