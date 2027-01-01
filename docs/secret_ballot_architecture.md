@@ -26,3 +26,12 @@ design/secret_ballot_poc.py is a standalone in-memory SQLite demonstration of th
 - What release threshold, audit artifacts, recount and incident process are required?
 
 Only after decisions and independent security review should a new-election implementation and separate migration plan be proposed. No real-data access, migration, production deployment or legacy schema alteration occurred for this proposal.
+
+
+## Runnable isolated educational demo V2
+
+Run the disposable Flask **test-client** entrypoints (no server or browser required):
+`python -m unittest discover -s tests -p test_secret_ballot_demo.py -v`.
+The factory creates two independent in-memory databases, three fictional participants, random dummy access codes and an ephemeral HMAC key. The registrar endpoint accepts only a valid fictional participant code and records one credential issuance; it returns a random election-bound credential. The ballot-box endpoint accepts only that credential/election/choice, rejecting identity fields. It authenticates the HMAC with standard-library primitives, checks the choice, then atomically records the spent digest and ballot with a random identifier. No identity, credential mapping, or request metadata is persisted in the ballot store; no token or choice is persisted in the registrar. No account/legacy database is imported; closing the demo discards its synthetic data. No normal application route or startup step is modified.
+
+This deliberately educational prototype uses HMAC, not blind signatures. The issuing endpoint sees the credential during issuance and the two domains share a key; an issuer/observer could correlate requests or forge tokens. The credentials are returned directly to a fictional participant; lost issuance response recovery is not supported (fails closed). In-memory locks/SQLite transactions test only this disposable single-process flow. Real secret balloting still needs independent operation, a reviewed blind-signature protocol, network/metadata privacy, robust recovery, audit and authorized separate contest setup. Do not expose this factory as a public server or connect it to actual voter records. The original app's privacy defect remains unresolved, and there is no migration, deploy, or live cutover.
