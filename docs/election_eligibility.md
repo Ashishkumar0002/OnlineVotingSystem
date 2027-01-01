@@ -1,0 +1,7 @@
+# Election-specific eligibility policy (review proposal)
+
+Voting is disabled if the operator has not configured a complete valid policy. Do not deploy this patch into an existing election until its authorized administrator approves and supplies the exact policy. No default age or legal requirement is selected by the software. Registration continues to accept a valid nonfuture birth date as before; the age gate is enforced on voting flow creation, OTP access and ballot submission. The stored birth date must remain unchanged during the atomic voter claim. A changed policy invalidates old sessions.
+
+Set the environment variable VOTING_ELIGIBILITY_POLICY to a JSON object with four required fields: election_id (ASCII letters, numbers, underscores or hyphens), as_of (ISO date), minimum_age (integer 0–150), leap_day (feb28 or mar1 for non-leap years). The test policy is synthetic and not an approved real election rule. The policy uses the configured date, not the server's changing date. An eligible person on the birthday boundary passes.
+
+Owner must decide the actual election, age threshold, as-of date, leap-day rule and any jurisdiction-specific additional eligibility requirements. This legacy app has a single-election ballot schema: election_id binds the configured rule and session but does not create a new contest or clear previous participation. Do not reset or reuse a prior election's voter/ballot data. Independent review is required before deployment.

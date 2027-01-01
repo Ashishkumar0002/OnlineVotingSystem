@@ -49,6 +49,8 @@ else:
 
 # Other Flask configs
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+# Explicit configuration required before voting can be enabled.
+app.config['VOTING_ELIGIBILITY_POLICY'] = os.environ.get('VOTING_ELIGIBILITY_POLICY')
 app.config['SECRET_KEY'] = 'voting-system-secret-key-change-in-production'
 app.config['UPLOAD_FOLDER'] = os.path.join(app.instance_path, 'private-profile-images')
 # Limit the full multipart body as well as the decoded photo in the upload helper.

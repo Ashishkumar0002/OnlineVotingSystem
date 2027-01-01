@@ -41,6 +41,7 @@ class NominationAndProfilesTests(unittest.TestCase):
                          static_folder=str(self.root / 'static'))
         self.app.config.update(
             TESTING=True, SECRET_KEY='synthetic-test-only-key',
+            VOTING_ELIGIBILITY_POLICY='{"election_id":"synthetic-only","as_of":"2026-01-01","minimum_age":18,"leap_day":"mar1"}',
             SQLALCHEMY_DATABASE_URI='sqlite:///' + str(self.root / 'dummy.sqlite'),
             SQLALCHEMY_ENGINE_OPTIONS={'connect_args': {'timeout': 10}},
             MAX_CONTENT_LENGTH=6 * 1024 * 1024,
@@ -100,6 +101,8 @@ class NominationAndProfilesTests(unittest.TestCase):
         with client.session_transaction() as session:
             session['voting_voter_id'] = self.voter_id
             session['voting_flow_token'] = token
+            from utils.eligibility import parse_policy
+            session['voting_policy'] = parse_policy(self.app.config['VOTING_ELIGIBILITY_POLICY']).fingerprint
         return client
 
     def cast(self, client):

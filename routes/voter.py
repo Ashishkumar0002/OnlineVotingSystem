@@ -15,6 +15,7 @@ from models.voter import Voter
 from models.candidate import Candidate
 from models.vote import Vote
 from utils.results import approved_candidate_totals
+from utils.eligibility import parse_policy
 from models.otp_log import OtpLog
 from models.voting_log import VotingLog
 from utils.helpers import generate_otp, get_otp_expiry_time
@@ -85,7 +86,7 @@ def _flow_hash():
 
 
 def _clear_voting_flow():
-    for key in ('voting_voter_id', 'voting_flow_token', 'voting_email', 'demo_otp'):
+    for key in ('voting_voter_id', 'voting_flow_token', 'voting_policy', 'voting_email', 'demo_otp'):
         session.pop(key, None)
 
 
@@ -102,11 +103,14 @@ def _revoke_voting_flow():
 
 def _current_voter():
     """Recheck eligibility at every step, including legacy inconsistent vote flags."""
+    policy = parse_policy(current_app.config.get('VOTING_ELIGIBILITY_POLICY'))
     voter_id = session.get('voting_voter_id')
-    if not _flow_hash() or not voter_id:
+    if (not policy or session.get('voting_policy') != policy.fingerprint
+            or not _flow_hash() or not voter_id):
         return None
     voter = db.session.get(Voter, voter_id)
     if (not voter or not voter.is_approved or voter.has_voted
+            or not policy.permits(voter.date_of_birth)
             or Vote.query.filter_by(voter_id=voter_id).first()):
         return None
     return voter
@@ -142,6 +146,10 @@ def vote_step1():
         _revoke_voting_flow()
         db.session.commit()
 
+        policy = parse_policy(current_app.config.get('VOTING_ELIGIBILITY_POLICY'))
+        if not policy:
+            return _restart_voting('Voting is unavailable until an election eligibility policy is configured.')
+
         identifier = request.form.get('identifier', '').strip()
         if not identifier:
             flash('Please enter Voter ID or Email', 'error')
@@ -161,12 +169,16 @@ def vote_step1():
         if not voter.is_approved:
             flash('Your registration is not approved yet', 'error')
             return redirect(url_for('voter.vote_step1'))
+        if not policy.permits(voter.date_of_birth):
+            flash('You do not meet the configured election eligibility policy.', 'error')
+            return redirect(url_for('voter.vote_step1'))
         if voter.has_voted or Vote.query.filter_by(voter_id=voter.id).first():
             flash('You have already voted', 'error')
             return redirect(url_for('voter.vote_step1'))
 
         session['voting_voter_id'] = voter.id
         session['voting_flow_token'] = secrets.token_urlsafe(32)
+        session['voting_policy'] = policy.fingerprint
         return redirect(url_for('voter.vote_step2'))
 
     return render_template('voter/vote_step1.html')
@@ -270,7 +282,7 @@ def vote_step3():
                 db.session.rollback()
                 return _restart_voting('The voting authorization has expired or was used.')
             claimed = Voter.query.filter_by(
-                id=voter_id, is_approved=True, has_voted=False
+                id=voter_id, is_approved=True, has_voted=False, date_of_birth=voter.date_of_birth
             ).update(
                 {Voter.has_voted: True, Voter.voted_at: now},
                 synchronize_session=False,
