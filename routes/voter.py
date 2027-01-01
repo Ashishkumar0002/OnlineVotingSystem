@@ -14,6 +14,7 @@ from models.user import User
 from models.voter import Voter
 from models.candidate import Candidate
 from models.vote import Vote
+from utils.results import approved_candidate_totals
 from models.otp_log import OtpLog
 from models.voting_log import VotingLog
 from utils.helpers import generate_otp, get_otp_expiry_time
@@ -342,13 +343,10 @@ def results():
     Show election results to voter
     """
     # Get all approved candidates with their vote counts
-    candidates = db.session.query(Candidate, User).join(
-        User, Candidate.user_id == User.id
-    ).filter(Candidate.is_approved == True).all()
+    candidates = approved_candidate_totals()
     
     candidate_results = []
-    for candidate, user in candidates:
-        vote_count = Vote.query.filter_by(candidate_id=candidate.id).count()
+    for candidate, user, vote_count in candidates:
         candidate_results.append({
             'id': candidate.id,
             'name': user.name,

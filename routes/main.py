@@ -6,6 +6,7 @@
 
 from flask import Blueprint, render_template
 from models.vote import Vote
+from utils.results import approved_candidate_totals
 from models.candidate import Candidate
 from models.user import User
 from models import db
@@ -31,15 +32,11 @@ def results():
     Display all candidates and their vote counts
     """
     # Get all approved candidates with their vote counts
-    candidates = db.session.query(Candidate, User).join(
-        User, Candidate.user_id == User.id
-    ).filter(Candidate.is_approved == True).all()
+    candidates = approved_candidate_totals()
     
     # Convert to list of dictionaries for easier template use
     candidate_results = []
-    for candidate, user in candidates:
-        # Count votes for this candidate
-        vote_count = Vote.query.filter_by(candidate_id=candidate.id).count()
+    for candidate, user, vote_count in candidates:
         
         candidate_results.append({
             'id': candidate.id,

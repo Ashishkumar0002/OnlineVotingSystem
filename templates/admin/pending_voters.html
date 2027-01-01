@@ -1,0 +1,3 @@
+{% extends "base.html" %}
+{% block title %}Pending voter registrations{% endblock %}
+{% block content %}<main class="container py-4"><h1>Pending voter registrations</h1><p>Pending: {{ pending_voters|length }} · Approved: {{ approved_voters }}</p><ul>{% for voter in pending_voters %}<li>{{ voter.name }} — {{ voter.applied_on }}</li>{% else %}<li>No pending registrations.</li>{% endfor %}</ul><a class="btn btn-primary" href="{{ url_for('admin.dashboard') }}">Review in dashboard</a></main>{% endblock %}

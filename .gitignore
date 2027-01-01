@@ -1,1 +1,11 @@
 /instance/private-profile-images/
+
+# Prevent new local database and configuration artifacts from being tracked.
+/instance/*.db
+/instance/*.sqlite
+/instance/*.sqlite3
+/instance/*.db-*
+/instance/*.sqlite-*
+/instance/*.sqlite3-*
+.env
+.env.*

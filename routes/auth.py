@@ -103,6 +103,16 @@ def register_voter():
                 flash('All fields are required', 'error')
                 return redirect(url_for('auth.register_voter'))
             
+            # Reject invalid or future birth dates before creating any records.
+            try:
+                birth_date = datetime.strptime(date_of_birth, '%Y-%m-%d').date()
+            except ValueError:
+                flash('Enter a valid date of birth.', 'error')
+                return redirect(url_for('auth.register_voter'))
+            if birth_date > datetime.now().date():
+                flash('Date of birth cannot be in the future.', 'error')
+                return redirect(url_for('auth.register_voter'))
+
             # Validate email format
             if not validate_email(email):
                 flash('Invalid email format', 'error')
@@ -163,7 +173,7 @@ def register_voter():
             # Create voter record
             new_voter = Voter(
                 user_id=new_user.id,
-                date_of_birth=datetime.strptime(date_of_birth, '%Y-%m-%d').date(),
+                date_of_birth=birth_date,
                 father_name=father_name,
                 phone_number=phone_number,
                 aadhaar_number=aadhaar_number,
@@ -214,13 +224,9 @@ def register_candidate():
             password = request.form.get('password', '').strip()
             password_confirm = request.form.get('password_confirm', '').strip()
             party_name = request.form.get('party_name', '').strip()
-            date_of_birth = request.form.get('date_of_birth', '').strip()
-            phone_number = request.form.get('phone_number', '').strip()
-            aadhaar_number = request.form.get('aadhaar_number', '').strip()
             
             # Validate all required fields
-            if not all([name, email, password, party_name, date_of_birth, 
-                       phone_number, aadhaar_number]):
+            if not all([name, email, password, party_name]):
                 flash('All fields are required', 'error')
                 return redirect(url_for('auth.register_candidate'))
             
@@ -245,16 +251,7 @@ def register_candidate():
                 flash(message, 'error')
                 return redirect(url_for('auth.register_candidate'))
             
-            # Validate Aadhaar
-            if not validate_aadhaar(aadhaar_number):
-                flash('Aadhaar must be 12 digits', 'error')
-                return redirect(url_for('auth.register_candidate'))
-            
-            # Validate phone number
-            if not validate_phone_number(phone_number):
-                flash('Phone number must be 10 digits', 'error')
-                return redirect(url_for('auth.register_candidate'))
-            
+            # Do not collect unused candidate DOB, phone or Aadhaar fields.
             # Handle only verified raster images; storage is outside static/.
             profile_image = 'default.jpg'
             file = request.files.get('profile_image')

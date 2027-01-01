@@ -10,6 +10,7 @@ from models import db
 from models.user import User
 from models.candidate import Candidate
 from models.vote import Vote
+from utils.results import approved_candidate_totals
 from utils.nomination import editable_nomination
 from utils.profile_images import private_image_url
 
@@ -160,13 +161,10 @@ def results():
     Show election results to candidate
     """
     # Get all approved candidates with their vote counts
-    candidates = db.session.query(Candidate, User).join(
-        User, Candidate.user_id == User.id
-    ).filter(Candidate.is_approved == True).all()
+    candidates = approved_candidate_totals()
     
     candidate_results = []
-    for candidate, user in candidates:
-        vote_count = Vote.query.filter_by(candidate_id=candidate.id).count()
+    for candidate, user, vote_count in candidates:
         candidate_results.append({
             'id': candidate.id,
             'name': user.name,
@@ -183,4 +181,5 @@ def results():
     
     return render_template('candidate/results.html',
                          candidates=candidate_results,
+                         my_candidate=next((c for c in candidate_results if c['is_self']), None),
                          total_votes=total_votes)

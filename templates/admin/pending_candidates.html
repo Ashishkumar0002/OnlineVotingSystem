@@ -1,0 +1,3 @@
+{% extends "base.html" %}
+{% block title %}Candidate nominations{% endblock %}
+{% block content %}<main class="container py-4"><h1>Candidate nominations</h1><p>Approved: {{ approved_candidates }}</p><ul>{% for candidate in pending_candidates %}<li>{{ candidate.name }} — {{ candidate.party }} — {{ candidate.status }}</li>{% else %}<li>No pending nominations.</li>{% endfor %}</ul><h2>Approved nominations</h2><ul>{% for candidate in active_candidates %}<li>{{ candidate.name }} — {{ candidate.party }} — {{ candidate.votes }} votes</li>{% else %}<li>No approved nominations.</li>{% endfor %}</ul><a class="btn btn-primary" href="{{ url_for('admin.dashboard') }}">Review in dashboard</a></main>{% endblock %}
