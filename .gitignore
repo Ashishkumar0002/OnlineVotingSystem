@@ -9,3 +9,6 @@
 /instance/*.sqlite3-*
 .env
 .env.*
+
+# Never add runtime uploads from the legacy public directory.
+/static/uploads/
