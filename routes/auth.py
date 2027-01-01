@@ -15,6 +15,7 @@ from models.candidate import Candidate
 from utils.helpers import validate_password, validate_email, validate_aadhaar, validate_phone_number, generate_voter_id
 import posixpath
 from flask import current_app
+from utils.eligibility import parse_policy
 from utils.profile_images import save_profile_image, discard_new_image, is_private_image, image_directory
 
 # Create a blueprint for auth routes
@@ -111,6 +112,15 @@ def register_voter():
                 return redirect(url_for('auth.register_voter'))
             if birth_date > datetime.now().date():
                 flash('Date of birth cannot be in the future.', 'error')
+                return redirect(url_for('auth.register_voter'))
+
+            # The approved demo rule uses the election start date, not today's age.
+            policy = parse_policy(current_app.config.get('ELECTION_START_DATE'))
+            if not policy:
+                flash('Voter registration is unavailable until the election start date is configured.', 'error')
+                return redirect(url_for('auth.register_voter'))
+            if not policy.permits(birth_date):
+                flash('Voters must be at least 18 on the election start date.', 'error')
                 return redirect(url_for('auth.register_voter'))
 
             # Validate email format

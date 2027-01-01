@@ -35,6 +35,7 @@ class VotingAuthorizationTests(unittest.TestCase):
         self.app.config.update(
             TESTING=True,
             SECRET_KEY='synthetic-test-only-key',
+            ELECTION_START_DATE='2026-01-01',
             SQLALCHEMY_DATABASE_URI='sqlite:///' + str(Path(self.tmp.name) / 'synthetic.sqlite'),
             SQLALCHEMY_ENGINE_OPTIONS={'connect_args': {'timeout': 10}},
         )

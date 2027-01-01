@@ -49,6 +49,8 @@ else:
 
 # Other Flask configs
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+# This legacy single-election demo has no Election model; configure its actual start date.
+app.config['ELECTION_START_DATE'] = os.environ.get('ELECTION_START_DATE')
 app.config['SECRET_KEY'] = 'voting-system-secret-key-change-in-production'
 app.config['UPLOAD_FOLDER'] = os.path.join(app.instance_path, 'private-profile-images')
 # Limit the full multipart body as well as the decoded photo in the upload helper.
